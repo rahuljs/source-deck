@@ -48,6 +48,7 @@ public final class MobileActivity extends Activity {
     private static final int TEXT_MAIN = 0xFFF1F5F9;
     private static final int TEXT_SUB = 0xFF94A3B8;
     private static final String DEFAULT_PORT_STR = "8088";
+    private static final String GITHUB_LATEST_API = "https://api.github.com/repos/rahuljs/source-deck/releases/latest";
     private static final String UPDATE_URL = "https://github.com/rahuljs/source-deck/releases/latest/download/source-deck-mobile-release.apk";
     private static final String RELEASES_URL = "https://github.com/rahuljs/source-deck/releases/latest";
 
@@ -64,6 +65,9 @@ public final class MobileActivity extends Activity {
     private Button sourcesTabBtn;
     private Button remoteTabBtn;
     private LinearLayout bodyContainer;
+    private TextView updateHeader;
+    private Button downloadUpdateBtn;
+    private String latestDownloadUrl = UPDATE_URL;
     private JSONObject lastStatus;
     private boolean showRemoteView = false;
 
@@ -174,18 +178,25 @@ public final class MobileActivity extends Activity {
         bodyLp.topMargin = dp(12);
         root.addView(bodyContainer, bodyLp);
 
-        // In-app update / direct APK download links
-        root.addView(makeSection("APP UPDATES  ·  v1.4"));
+        // In-app live GitHub update checker
+        updateHeader = makeSection("APP UPDATES  ·  Installed v" + installedVersionName() + "  ·  Checking...");
+        root.addView(updateHeader);
         LinearLayout updateRow = new LinearLayout(this);
         updateRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button dlBtn = makeButton("Download Latest APK", true);
-        dlBtn.setOnClickListener(v -> openUrl(UPDATE_URL));
+        downloadUpdateBtn = makeButton("Check for Update", false);
+        downloadUpdateBtn.setOnClickListener(v -> {
+            if (downloadUpdateBtn.getText().toString().startsWith("Download ")) {
+                openUrl(latestDownloadUrl);
+            } else {
+                checkForUpdates();
+            }
+        });
         Button relBtn = makeButton("All Releases", false);
         relBtn.setOnClickListener(v -> openUrl(RELEASES_URL));
-        LinearLayout.LayoutParams u1 = new LinearLayout.LayoutParams(0, dp(44), 1.3f);
+        LinearLayout.LayoutParams u1 = new LinearLayout.LayoutParams(0, dp(44), 1.4f);
         u1.rightMargin = dp(8);
         LinearLayout.LayoutParams u2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
-        updateRow.addView(dlBtn, u1);
+        updateRow.addView(downloadUpdateBtn, u1);
         updateRow.addView(relBtn, u2);
         root.addView(updateRow);
 
@@ -194,6 +205,7 @@ public final class MobileActivity extends Activity {
         if (!getHost().isEmpty() && getPin().length() == 4) {
             fetchStatus();
         }
+        checkForUpdates();
     }
 
     @Override
@@ -735,6 +747,96 @@ public final class MobileActivity extends Activity {
         d.setColor(fill);
         d.setStroke(dp(1), stroke);
         return d;
+    }
+
+    private String installedVersionName() {
+        try {
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return v == null || v.isEmpty() ? "1.5" : v;
+        } catch (Throwable t) {
+            return "1.5";
+        }
+    }
+
+    private void checkForUpdates() {
+        final String current = installedVersionName();
+        updateHeader.setText("APP UPDATES  ·  Installed v" + current + "  ·  Checking...");
+        executor.execute(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(GITHUB_LATEST_API).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(6000);
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("User-Agent", "SourceDeckMobile");
+                InputStream is = conn.getInputStream();
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                conn.disconnect();
+
+                JSONObject rel = new JSONObject(sb.toString());
+                String tag = rel.optString("tag_name", "").trim();
+                String latestClean = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
+                String apkUrl = UPDATE_URL;
+                JSONArray assets = rel.optJSONArray("assets");
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject a = assets.optJSONObject(i);
+                        if (a != null && "source-deck-mobile-release.apk".equals(a.optString("name"))) {
+                            apkUrl = a.optString("browser_download_url", UPDATE_URL);
+                            break;
+                        }
+                    }
+                }
+                final boolean hasUpdate = !latestClean.isEmpty() && compareVersions(latestClean, current) > 0;
+                final String finalUrl = apkUrl;
+                final String finalTag = tag.isEmpty() ? ("v" + latestClean) : tag;
+                runOnUiThread(() -> {
+                    latestDownloadUrl = finalUrl;
+                    if (hasUpdate) {
+                        updateHeader.setText("UPDATE AVAILABLE  ·  " + finalTag + " (installed v" + current + ")");
+                        updateHeader.setTextColor(0xFF60A5FA);
+                        downloadUpdateBtn.setText("Download " + finalTag);
+                        downloadUpdateBtn.setBackground(makeRounded(ACCENT_ON, ACCENT, 12));
+                        downloadUpdateBtn.setTextColor(0xFFFFFFFF);
+                    } else {
+                        updateHeader.setText("APP UPDATES  ·  Up to date (v" + current + ")");
+                        updateHeader.setTextColor(TEXT_SUB);
+                        downloadUpdateBtn.setText("Check for Update");
+                        downloadUpdateBtn.setBackground(makeRounded(CARD, BORDER, 12));
+                        downloadUpdateBtn.setTextColor(TEXT_MAIN);
+                    }
+                });
+            } catch (Throwable t) {
+                runOnUiThread(() -> {
+                    updateHeader.setText("APP UPDATES  ·  v" + current + " (check failed)");
+                    downloadUpdateBtn.setText("Check for Update");
+                });
+            }
+        });
+    }
+
+    private static int compareVersions(String a, String b) {
+        String[] pa = a.split("\\.");
+        String[] pb = b.split("\\.");
+        int n = Math.max(pa.length, pb.length);
+        for (int i = 0; i < n; i++) {
+            int va = i < pa.length ? parseIntSafe(pa[i]) : 0;
+            int vb = i < pb.length ? parseIntSafe(pb[i]) : 0;
+            if (va != vb) return Integer.compare(va, vb);
+        }
+        return 0;
+    }
+
+    private static int parseIntSafe(String s) {
+        try {
+            return Integer.parseInt(s.replaceAll("[^0-9]", ""));
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     private void openUrl(String url) {
