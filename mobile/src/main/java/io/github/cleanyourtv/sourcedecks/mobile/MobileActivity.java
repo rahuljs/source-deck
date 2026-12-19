@@ -591,6 +591,37 @@ public final class MobileActivity extends Activity {
             );
         }
 
+        // TV Cleanup & Health (Mi TV Manager)
+        long ramAvail = root.optLong("ramAvailMb", -1);
+        long ramTotal = root.optLong("ramTotalMb", -1);
+        long stoAvail = root.optLong("storageAvailMb", -1);
+        long stoTotal = root.optLong("storageTotalMb", -1);
+        String healthHeader = "TV CLEANUP & HEALTH";
+        if (ramAvail >= 0 && ramTotal > 0) {
+            healthHeader += "  ·  RAM " + ramAvail + "/" + ramTotal + " MB";
+        }
+        if (stoAvail >= 0 && stoTotal > 0) {
+            healthHeader += String.format("  ·  %.1f/%.1f GB free", stoAvail / 1024.0, stoTotal / 1024.0);
+        }
+        bodyContainer.addView(makeSection(healthHeader));
+        LinearLayout cleanRow = new LinearLayout(this);
+        cleanRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button boostBtn = makeButton("RAM Boost", true);
+        boostBtn.setOnClickListener(v -> sendSettings("ram_boost", "Opened RAM Boost on TV"));
+        Button cleanBtn = makeButton("Clean Storage", false);
+        cleanBtn.setOnClickListener(v -> sendSettings("clean_disk", "Opened Disk Cleanup on TV"));
+        Button mgrBtn = makeButton("TV Manager", false);
+        mgrBtn.setOnClickListener(v -> sendSettings("tv_manager", "Opened TV Manager"));
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        c1.rightMargin = dp(8);
+        LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        c2.rightMargin = dp(8);
+        LinearLayout.LayoutParams c3 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        cleanRow.addView(boostBtn, c1);
+        cleanRow.addView(cleanBtn, c2);
+        cleanRow.addView(mgrBtn, c3);
+        bodyContainer.addView(cleanRow);
+
         // TV Settings shortcuts
         bodyContainer.addView(makeSection("TV MODES & SETTINGS"));
         LinearLayout settingsRow = new LinearLayout(this);

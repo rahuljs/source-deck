@@ -148,6 +148,32 @@ public final class SettingsBridge {
         );
     }
 
+    public static boolean openRamBoost(Context context) {
+        return openFirstAvailable(
+                context,
+                new Intent("com.xiaomi.mitv.tvmanager.action.ONE_KEY_SPEEDUP"),
+                component("com.xiaomi.mitv.tvmanager", "com.xiaomi.mitv.tvmanager.boost.ProcessManagerActivity"),
+                component("com.xiaomi.mitv.tvmanager", "com.xiaomi.mitv.tvmanager.MainTvManagerActivity")
+        );
+    }
+
+    public static boolean openDiskCleanup(Context context) {
+        return openFirstAvailable(
+                context,
+                new Intent("com.xiaomi.mitv.tvmanager.action.CLEAN_DISK"),
+                component("com.xiaomi.mitv.tvmanager", "com.xiaomi.mitv.tvmanager.CleanDiskActivity"),
+                component("com.xiaomi.mitv.tvmanager", "com.xiaomi.mitv.tvmanager.MainTvManagerActivity")
+        );
+    }
+
+    public static boolean openTvManager(Context context) {
+        return openFirstAvailable(
+                context,
+                component("com.xiaomi.mitv.tvmanager", "com.xiaomi.mitv.tvmanager.MainTvManagerActivity"),
+                new Intent(Settings.ACTION_SETTINGS)
+        );
+    }
+
     private static Intent component(String pkg, String cls) {
         Intent i = new Intent();
         i.setComponent(new ComponentName(pkg, cls));

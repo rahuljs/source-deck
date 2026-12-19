@@ -1,5 +1,6 @@
 package io.github.cleanyourtv.sourcedecks;
 
+import android.app.ActivityManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -12,7 +13,9 @@ import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.IBinder;
+import android.os.StatFs;
 import android.view.KeyEvent;
 
 import org.json.JSONArray;
@@ -163,7 +166,7 @@ public final class RemoteServerService extends Service {
                         .put("ok", true)
                         .put("app", "Source Deck")
                         .put("device", Build.MANUFACTURER + " " + Build.MODEL)
-                        .put("version", "1.6"));
+                        .put("version", "1.7"));
                 return;
             }
 
@@ -250,6 +253,9 @@ public final class RemoteServerService extends Service {
                 if ("picture".equals(target)) ok = SettingsBridge.openPictureSettings(this);
                 else if ("sound".equals(target)) ok = SettingsBridge.openSoundSettings(this);
                 else if ("tv".equals(target)) ok = SettingsBridge.openTvSettings(this);
+                else if ("ram_boost".equals(target)) ok = SettingsBridge.openRamBoost(this);
+                else if ("clean_disk".equals(target)) ok = SettingsBridge.openDiskCleanup(this);
+                else if ("tv_manager".equals(target)) ok = SettingsBridge.openTvManager(this);
                 writeJson(out, ok ? 200 : 400, new JSONObject().put("ok", ok).put("target", target));
             } else if ("POST".equals(method) && "/api/volume".equals(path)) {
                 JSONObject req = body.isEmpty() ? new JSONObject() : new JSONObject(body);
@@ -281,6 +287,19 @@ public final class RemoteServerService extends Service {
             root.put("maxVolume", am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
             root.put("muted", am.isStreamMute(AudioManager.STREAM_MUSIC));
         }
+
+        try {
+            ActivityManager actMgr = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (actMgr != null) {
+                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                actMgr.getMemoryInfo(mi);
+                root.put("ramAvailMb", mi.availMem / (1024L * 1024L));
+                root.put("ramTotalMb", mi.totalMem / (1024L * 1024L));
+            }
+            StatFs sf = new StatFs(Environment.getDataDirectory().getPath());
+            root.put("storageAvailMb", sf.getAvailableBytes() / (1024L * 1024L));
+            root.put("storageTotalMb", sf.getTotalBytes() / (1024L * 1024L));
+        } catch (Throwable ignored) {}
 
         JSONArray portsArr = new JSONArray();
         for (PortItem p : loadPorts()) {

@@ -277,6 +277,16 @@ public final class MainActivity extends Activity {
                 toast("TV Settings not found.");
             }
         }));
+        settingsRow.addView(makePill("RAM Boost", false, v -> {
+            if (!SettingsBridge.openRamBoost(this)) {
+                toast("TV Manager RAM Boost not found.");
+            }
+        }));
+        settingsRow.addView(makePill("Clean Storage", false, v -> {
+            if (!SettingsBridge.openDiskCleanup(this)) {
+                toast("TV Manager Disk Cleanup not found.");
+            }
+        }));
         if (!canWrite) {
             settingsRow.addView(makePill("Enable CEC Writes", false, v -> showPermissionDialog()));
         }
