@@ -6,12 +6,14 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.media.AudioManager;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
+import android.view.KeyEvent;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -160,7 +162,7 @@ public final class RemoteServerService extends Service {
                 writeJson(out, 200, new JSONObject()
                         .put("ok", true)
                         .put("app", "Source Deck")
-                        .put("version", "1.1"));
+                        .put("version", "1.2"));
                 return;
             }
 
@@ -232,6 +234,14 @@ public final class RemoteServerService extends Service {
                 else if ("sound".equals(target)) ok = SettingsBridge.openSoundSettings(this);
                 else if ("tv".equals(target)) ok = SettingsBridge.openTvSettings(this);
                 writeJson(out, ok ? 200 : 400, new JSONObject().put("ok", ok).put("target", target));
+            } else if ("POST".equals(method) && "/api/volume".equals(path)) {
+                JSONObject req = body.isEmpty() ? new JSONObject() : new JSONObject(body);
+                writeJson(out, 200, handleVolume(req));
+            } else if ("POST".equals(method) && "/api/key".equals(path)) {
+                JSONObject req = body.isEmpty() ? new JSONObject() : new JSONObject(body);
+                String action = req.optString("action", "");
+                JSONObject res = handleKey(action);
+                writeJson(out, res.optBoolean("ok", false) ? 200 : 400, res);
             } else {
                 writeJson(out, 404, new JSONObject().put("ok", false).put("error", "Not found"));
             }
@@ -246,6 +256,14 @@ public final class RemoteServerService extends Service {
         root.put("ip", RemoteConfig.getLocalIpv4());
         root.put("port", RemoteConfig.SERVER_PORT);
         root.put("canWriteSettings", SettingsBridge.canWriteSecureSettings(this));
+        root.put("remoteHelperEnabled", RemoteKeyService.isConnected());
+
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (am != null) {
+            root.put("volume", am.getStreamVolume(AudioManager.STREAM_MUSIC));
+            root.put("maxVolume", am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            root.put("muted", am.isStreamMute(AudioManager.STREAM_MUSIC));
+        }
 
         JSONArray portsArr = new JSONArray();
         for (PortItem p : loadPorts()) {
@@ -336,6 +354,67 @@ public final class RemoteServerService extends Service {
         typed.setDataAndType(uri, TvContract.Channels.CONTENT_ITEM_TYPE);
         typed.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return SettingsBridge.openFirstAvailable(this, typed);
+    }
+
+    private JSONObject handleVolume(JSONObject req) throws Exception {
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (am == null) {
+            return new JSONObject().put("ok", false).put("error", "AudioManager unavailable");
+        }
+        String action = req.optString("action", "");
+        int flags = AudioManager.FLAG_SHOW_UI;
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        if ("up".equals(action)) {
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, flags);
+        } else if ("down".equals(action)) {
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, flags);
+        } else if ("mute".equals(action)) {
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, flags);
+        } else if ("set".equals(action)) {
+            int target = Math.max(0, Math.min(max, req.optInt("value", 0)));
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, flags);
+        } else {
+            return new JSONObject().put("ok", false).put("error", "Unknown volume action");
+        }
+        return new JSONObject()
+                .put("ok", true)
+                .put("volume", am.getStreamVolume(AudioManager.STREAM_MUSIC))
+                .put("maxVolume", max)
+                .put("muted", am.isStreamMute(AudioManager.STREAM_MUSIC));
+    }
+
+    private JSONObject handleKey(String action) throws Exception {
+        if ("home".equals(action)) {
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(home);
+                return new JSONObject().put("ok", true).put("action", action);
+            } catch (Throwable t) {
+                return new JSONObject().put("ok", RemoteKeyService.perform("home")).put("action", action);
+            }
+        }
+        if ("media_play_pause".equals(action) || "media_prev".equals(action) || "media_next".equals(action)) {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) {
+                return new JSONObject().put("ok", false).put("error", "AudioManager unavailable");
+            }
+            int code = "media_play_pause".equals(action)
+                    ? KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                    : ("media_prev".equals(action) ? KeyEvent.KEYCODE_MEDIA_PREVIOUS : KeyEvent.KEYCODE_MEDIA_NEXT);
+            am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+            am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+            return new JSONObject().put("ok", true).put("action", action);
+        }
+        if ("back".equals(action) || "recents".equals(action) || "power".equals(action) || "sleep".equals(action)) {
+            boolean ok = RemoteKeyService.perform(action);
+            return new JSONObject()
+                    .put("ok", ok)
+                    .put("action", action)
+                    .put("error", ok ? "" : "Enable 'Source Deck' in TV Accessibility settings for " + action);
+        }
+        return new JSONObject().put("ok", false).put("error", "Unknown key action");
     }
 
     private static boolean isAllowedCecKey(String key) {

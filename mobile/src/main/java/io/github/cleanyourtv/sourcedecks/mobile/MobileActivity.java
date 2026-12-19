@@ -232,6 +232,83 @@ public final class MobileActivity extends Activity {
         statusText.setText("Connected: " + device + " (Android " + androidVer + ")"
                 + (canWrite ? "  ·  CEC ready" : "  ·  Read-only CEC"));
 
+        // Remote Controls (Volume, Media, Navigation, Power)
+        int vol = root.optInt("volume", -1);
+        int maxVol = root.optInt("maxVolume", 15);
+        boolean muted = root.optBoolean("muted", false);
+        String volTitle = vol >= 0
+                ? "TV REMOTE  ·  Volume " + vol + "/" + maxVol + (muted ? " (MUTED)" : "")
+                : "TV REMOTE";
+        bodyContainer.addView(makeSection(volTitle));
+
+        LinearLayout volRow = new LinearLayout(this);
+        volRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button volDown = makeButton("Vol −", false);
+        volDown.setOnClickListener(v -> sendVolume("down", "Volume down"));
+        Button muteBtn = makeButton(muted ? "Unmute" : "Mute", muted);
+        muteBtn.setOnClickListener(v -> sendVolume("mute", muted ? "Unmuted" : "Muted"));
+        Button volUp = makeButton("Vol +", false);
+        volUp.setOnClickListener(v -> sendVolume("up", "Volume up"));
+        LinearLayout.LayoutParams v1 = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        v1.rightMargin = dp(8);
+        LinearLayout.LayoutParams v2 = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        v2.rightMargin = dp(8);
+        LinearLayout.LayoutParams v3 = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        volRow.addView(volDown, v1);
+        volRow.addView(muteBtn, v2);
+        volRow.addView(volUp, v3);
+        LinearLayout.LayoutParams volRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        volRowLp.bottomMargin = dp(8);
+        bodyContainer.addView(volRow, volRowLp);
+
+        LinearLayout mediaRow = new LinearLayout(this);
+        mediaRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button prevBtn = makeButton("⏮ Prev", false);
+        prevBtn.setOnClickListener(v -> sendKey("media_prev", "Previous"));
+        Button playBtn = makeButton("⏯ Play/Pause", true);
+        playBtn.setOnClickListener(v -> sendKey("media_play_pause", "Play / Pause"));
+        Button nextBtn = makeButton("Next ⏭", false);
+        nextBtn.setOnClickListener(v -> sendKey("media_next", "Next"));
+        LinearLayout.LayoutParams m1 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        m1.rightMargin = dp(8);
+        LinearLayout.LayoutParams m2 = new LinearLayout.LayoutParams(0, dp(46), 1.3f);
+        m2.rightMargin = dp(8);
+        LinearLayout.LayoutParams m3 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        mediaRow.addView(prevBtn, m1);
+        mediaRow.addView(playBtn, m2);
+        mediaRow.addView(nextBtn, m3);
+        LinearLayout.LayoutParams mediaRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mediaRowLp.bottomMargin = dp(8);
+        bodyContainer.addView(mediaRow, mediaRowLp);
+
+        LinearLayout navRow = new LinearLayout(this);
+        navRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button backBtn = makeButton("← Back", false);
+        backBtn.setOnClickListener(v -> sendKey("back", "Back"));
+        Button homeBtn = makeButton("⌂ Home", false);
+        homeBtn.setOnClickListener(v -> sendKey("home", "Home"));
+        Button recBtn = makeButton("Recents", false);
+        recBtn.setOnClickListener(v -> sendKey("recents", "Recents"));
+        Button pwrBtn = makeButton("⏻ Power", false);
+        pwrBtn.setOnClickListener(v -> sendKey("power", "Power menu"));
+        LinearLayout.LayoutParams n1 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        n1.rightMargin = dp(6);
+        LinearLayout.LayoutParams n2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        n2.rightMargin = dp(6);
+        LinearLayout.LayoutParams n3 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        n3.rightMargin = dp(6);
+        LinearLayout.LayoutParams n4 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        navRow.addView(backBtn, n1);
+        navRow.addView(homeBtn, n2);
+        navRow.addView(recBtn, n3);
+        navRow.addView(pwrBtn, n4);
+        LinearLayout.LayoutParams navRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        navRowLp.bottomMargin = dp(6);
+        bodyContainer.addView(navRow, navRowLp);
+
         // Inputs
         bodyContainer.addView(makeSection("HDMI & INPUT SOURCES"));
         JSONArray ports = root.optJSONArray("ports");
@@ -370,6 +447,18 @@ public final class MobileActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rlp.bottomMargin = dp(8);
         bodyContainer.addView(row, rlp);
+    }
+
+    private void sendVolume(String action, String okMsg) {
+        try {
+            postAction("/api/volume", new JSONObject().put("action", action), okMsg);
+        } catch (Exception ignored) {}
+    }
+
+    private void sendKey(String action, String okMsg) {
+        try {
+            postAction("/api/key", new JSONObject().put("action", action), okMsg);
+        } catch (Exception ignored) {}
     }
 
     private void sendCec(String key, int value, String okMsg) {
