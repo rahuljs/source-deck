@@ -1,6 +1,7 @@
 package io.github.cleanyourtv.sourcedecks.mobile;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
@@ -28,10 +29,20 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Source Deck Remote: mobile companion app with dedicated Sources and TV Remote (D-pad) views.
@@ -156,17 +167,22 @@ public final class MobileActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         btnRowLp.topMargin = dp(8);
 
-        Button connectBtn = makeButton("Connect / Refresh", true);
+        Button connectBtn = makeButton("Connect", true);
         connectBtn.setOnClickListener(v -> {
             savePrefs();
             fetchStatus();
         });
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        cLp.rightMargin = dp(8);
-        Button swapBtn = makeButton("Swap Last 2", false);
+        cLp.rightMargin = dp(6);
+        Button scanBtn = makeButton("Scan Wi-Fi", false);
+        scanBtn.setOnClickListener(v -> scanNetworkForTvs());
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        scLp.rightMargin = dp(6);
+        Button swapBtn = makeButton("Swap 2", false);
         swapBtn.setOnClickListener(v -> postAction("/api/swap", new JSONObject(), "Swapped input", false));
-        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, dp(42), 0.9f);
         btnRow.addView(connectBtn, cLp);
+        btnRow.addView(scanBtn, scLp);
         btnRow.addView(swapBtn, sLp);
         pairCard.addView(btnRow, btnRowLp);
         root.addView(pairCard);
@@ -747,6 +763,115 @@ public final class MobileActivity extends Activity {
         d.setColor(fill);
         d.setStroke(dp(1), stroke);
         return d;
+    }
+
+    private void scanNetworkForTvs() {
+        String subnet = detectLocalSubnet();
+        if (subnet == null) {
+            toast("Connect to Wi-Fi first to scan for TVs.");
+            return;
+        }
+        statusText.setText("Scanning " + subnet + "0/24 for Source Deck TVs...");
+        executor.execute(() -> {
+            List<String[]> found = Collections.synchronizedList(new ArrayList<>());
+            ExecutorService pool = Executors.newFixedThreadPool(32);
+            for (int i = 1; i <= 254; i++) {
+                final String ip = subnet + i;
+                pool.execute(() -> {
+                    try (Socket s = new Socket()) {
+                        s.connect(new InetSocketAddress(ip, 8088), 320);
+                        s.close();
+                        HttpURLConnection conn = (HttpURLConnection) new URL("http://" + ip + ":8088/api/ping").openConnection();
+                        conn.setConnectTimeout(600);
+                        conn.setReadTimeout(800);
+                        StringBuilder sb = new StringBuilder();
+                        try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                            String line;
+                            while ((line = br.readLine()) != null) sb.append(line);
+                        }
+                        conn.disconnect();
+                        JSONObject json = new JSONObject(sb.toString());
+                        if (json.optBoolean("ok", false)) {
+                            String dev = json.optString("device", json.optString("app", "Source Deck TV"));
+                            found.add(new String[]{ip, dev});
+                        }
+                    } catch (Throwable ignored) {}
+                });
+            }
+            pool.shutdown();
+            try {
+                pool.awaitTermination(8, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {}
+
+            runOnUiThread(() -> {
+                if (found.isEmpty()) {
+                    statusText.setText("No Source Deck TV found on " + subnet + "0/24.");
+                    toast("No TV found. Make sure Source Deck is running on the TV.");
+                    return;
+                }
+                statusText.setText("Found " + found.size() + " TV(s). Pick one to show its PIN.");
+                String[] labels = new String[found.size()];
+                for (int i = 0; i < found.size(); i++) {
+                    labels[i] = found.get(i)[1] + "  —  " + found.get(i)[0];
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("Select Your TV")
+                        .setItems(labels, (d, which) -> {
+                            String chosenIp = found.get(which)[0];
+                            hostInput.setText(chosenIp);
+                            savePrefs();
+                            requestShowPin(chosenIp);
+                        })
+                        .show();
+            });
+        });
+    }
+
+    private void requestShowPin(String ip) {
+        statusText.setText("Asking " + ip + " to show pairing PIN on TV screen...");
+        executor.execute(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL("http://" + ip + ":8088/api/show-pin").openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(2500);
+                conn.setReadTimeout(2500);
+                conn.setDoOutput(true);
+                conn.getOutputStream().close();
+                int code = conn.getResponseCode();
+                conn.disconnect();
+                runOnUiThread(() -> {
+                    if (code < 400) {
+                        statusText.setText("Check your TV screen for the 4-digit PIN, enter it, and tap Connect.");
+                        pinInput.requestFocus();
+                    } else {
+                        statusText.setText("TV did not support show-pin; check PIN in Source Deck on TV.");
+                    }
+                });
+            } catch (Throwable t) {
+                runOnUiThread(() -> toast("Could not ask TV to show PIN: " + t.getMessage()));
+            }
+        });
+    }
+
+    private static String detectLocalSubnet() {
+        try {
+            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                NetworkInterface iface = ifaces.nextElement();
+                if (!iface.isUp() || iface.isLoopback()) continue;
+                Enumeration<InetAddress> addrs = iface.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress addr = addrs.nextElement();
+                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
+                        String host = addr.getHostAddress();
+                        if (host != null && host.contains(".")) {
+                            return host.substring(0, host.lastIndexOf('.') + 1);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
     }
 
     private String installedVersionName() {

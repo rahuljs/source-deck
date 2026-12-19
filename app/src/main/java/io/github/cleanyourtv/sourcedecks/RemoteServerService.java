@@ -157,12 +157,29 @@ public final class RemoteServerService extends Service {
                 return;
             }
 
-            // Health endpoint needs no PIN
+            // Health / discovery endpoint needs no PIN
             if ("/api/ping".equals(path)) {
                 writeJson(out, 200, new JSONObject()
                         .put("ok", true)
                         .put("app", "Source Deck")
-                        .put("version", "1.4"));
+                        .put("device", Build.MANUFACTURER + " " + Build.MODEL)
+                        .put("version", "1.6"));
+                return;
+            }
+
+            // Pairing helper: briefly show the 4-digit PIN on the TV screen
+            if ("POST".equals(method) && "/api/show-pin".equals(path)) {
+                final String pin = RemoteConfig.getOrCreatePin(this);
+                new android.os.Handler(getMainLooper()).post(() -> {
+                    android.widget.Toast.makeText(
+                            getApplicationContext(),
+                            "Source Deck Pairing PIN: " + pin,
+                            android.widget.Toast.LENGTH_LONG).show();
+                    Intent i = new Intent(this, MainActivity.class);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    startActivity(i);
+                });
+                writeJson(out, 200, new JSONObject().put("ok", true));
                 return;
             }
 
