@@ -34,14 +34,16 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Source Deck Remote: mobile companion app for switching HDMI inputs, CEC toggles,
- * audio output, and TV settings over local Wi-Fi via the Source Deck TV server (port 8088).
+ * Source Deck Remote: mobile companion app with dedicated Sources and TV Remote (D-pad) views.
  */
 public final class MobileActivity extends Activity {
     private static final int BG = 0xFF0B0F17;
     private static final int CARD = 0xFF151C28;
+    private static final int CARD_ELEV = 0xFF1E293B;
     private static final int ACCENT = 0xFF3B82F6;
     private static final int ACCENT_ON = 0xFF1D4ED8;
+    private static final int DANGER = 0xFF7F1D1D;
+    private static final int DANGER_BORDER = 0xFFEF4444;
     private static final int BORDER = 0xFF263244;
     private static final int TEXT_MAIN = 0xFFF1F5F9;
     private static final int TEXT_SUB = 0xFF94A3B8;
@@ -59,7 +61,11 @@ public final class MobileActivity extends Activity {
     private EditText hostInput;
     private EditText pinInput;
     private TextView statusText;
+    private Button sourcesTabBtn;
+    private Button remoteTabBtn;
     private LinearLayout bodyContainer;
+    private JSONObject lastStatus;
+    private boolean showRemoteView = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -72,29 +78,56 @@ public final class MobileActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(24), dp(18), dp(32));
+        root.setPadding(dp(18), dp(22), dp(18), dp(28));
         scroll.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        root.addView(makeText("Source Deck Remote", 24, TEXT_MAIN, true));
-        statusText = makeText("Enter your TV IP and 4-digit PIN from Source Deck on TV.", 13, TEXT_SUB, false);
-        statusText.setPadding(0, dp(4), 0, dp(14));
-        root.addView(statusText);
+        // Top header with title + quick Remote button
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.addView(makeText("Source Deck", 22, TEXT_MAIN, true));
+        statusText = makeText("Enter your TV IP and 4-digit PIN.", 12, TEXT_SUB, false);
+        titleCol.addView(statusText);
+        topBar.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(topBar);
 
-        // Pairing row
+        // Mode switcher tabs: Sources | Remote
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tabRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tabRowLp.topMargin = dp(12);
+        tabRowLp.bottomMargin = dp(12);
+
+        sourcesTabBtn = makeButton("Sources & CEC", true);
+        sourcesTabBtn.setOnClickListener(v -> switchTab(false));
+        LinearLayout.LayoutParams t1 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        t1.rightMargin = dp(8);
+        remoteTabBtn = makeButton("Remote Control", false);
+        remoteTabBtn.setOnClickListener(v -> switchTab(true));
+        LinearLayout.LayoutParams t2 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        tabRow.addView(sourcesTabBtn, t1);
+        tabRow.addView(remoteTabBtn, t2);
+        root.addView(tabRow, tabRowLp);
+
+        // Compact pairing bar
         LinearLayout pairCard = new LinearLayout(this);
         pairCard.setOrientation(LinearLayout.VERTICAL);
-        pairCard.setPadding(dp(14), dp(14), dp(14), dp(14));
-        pairCard.setBackground(makeCard(false));
+        pairCard.setPadding(dp(12), dp(10), dp(12), dp(12));
+        pairCard.setBackground(makeRounded(CARD, BORDER, 12));
 
         LinearLayout fields = new LinearLayout(this);
         fields.setOrientation(LinearLayout.HORIZONTAL);
 
         hostInput = new EditText(this);
-        hostInput.setHint("TV IP (e.g. 192.168.1.50)");
+        hostInput.setHint("TV IP (192.168.1.50)");
         hostInput.setHintTextColor(0xFF64748B);
         hostInput.setTextColor(TEXT_MAIN);
         hostInput.setSingleLine(true);
+        hostInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         hostInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         hostInput.setText(prefs.getString(KEY_HOST, ""));
         LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -106,31 +139,30 @@ public final class MobileActivity extends Activity {
         pinInput.setHintTextColor(0xFF64748B);
         pinInput.setTextColor(TEXT_MAIN);
         pinInput.setSingleLine(true);
+        pinInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         pinInput.setInputType(InputType.TYPE_CLASS_NUMBER);
         pinInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
         pinInput.setText(prefs.getString(KEY_PIN, ""));
-        LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT);
-        fields.addView(pinInput, pinLp);
+        fields.addView(pinInput, new LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.WRAP_CONTENT));
         pairCard.addView(fields);
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams btnRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btnRowLp.topMargin = dp(10);
+        btnRowLp.topMargin = dp(8);
 
         Button connectBtn = makeButton("Connect / Refresh", true);
         connectBtn.setOnClickListener(v -> {
             savePrefs();
             fetchStatus();
         });
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
         cLp.rightMargin = dp(8);
-        btnRow.addView(connectBtn, cLp);
-
         Button swapBtn = makeButton("Swap Last 2", false);
-        swapBtn.setOnClickListener(v -> postAction("/api/swap", new JSONObject(), "Swapped input"));
-        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        swapBtn.setOnClickListener(v -> postAction("/api/swap", new JSONObject(), "Swapped input", false));
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        btnRow.addView(connectBtn, cLp);
         btnRow.addView(swapBtn, sLp);
         pairCard.addView(btnRow, btnRowLp);
         root.addView(pairCard);
@@ -139,11 +171,11 @@ public final class MobileActivity extends Activity {
         bodyContainer.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bodyLp.topMargin = dp(16);
+        bodyLp.topMargin = dp(12);
         root.addView(bodyContainer, bodyLp);
 
         // In-app update / direct APK download links
-        root.addView(makeSection("APP UPDATES  ·  v1.3"));
+        root.addView(makeSection("APP UPDATES  ·  v1.4"));
         LinearLayout updateRow = new LinearLayout(this);
         updateRow.setOrientation(LinearLayout.HORIZONTAL);
         Button dlBtn = makeButton("Download Latest APK", true);
@@ -168,6 +200,27 @@ public final class MobileActivity extends Activity {
     protected void onDestroy() {
         executor.shutdownNow();
         super.onDestroy();
+    }
+
+    private void switchTab(boolean remote) {
+        showRemoteView = remote;
+        updateTabButtons();
+        if (remote) {
+            renderRemote(lastStatus);
+        } else {
+            if (lastStatus != null) {
+                renderSources(lastStatus);
+            } else {
+                bodyContainer.removeAllViews();
+            }
+        }
+    }
+
+    private void updateTabButtons() {
+        sourcesTabBtn.setBackground(makeRounded(showRemoteView ? CARD : ACCENT_ON, showRemoteView ? BORDER : ACCENT, 12));
+        sourcesTabBtn.setTextColor(showRemoteView ? TEXT_MAIN : 0xFFFFFFFF);
+        remoteTabBtn.setBackground(makeRounded(showRemoteView ? ACCENT_ON : CARD, showRemoteView ? ACCENT : BORDER, 12));
+        remoteTabBtn.setTextColor(showRemoteView ? 0xFFFFFFFF : TEXT_MAIN);
     }
 
     private void savePrefs() {
@@ -205,17 +258,31 @@ public final class MobileActivity extends Activity {
         executor.execute(() -> {
             try {
                 JSONObject json = request("GET", url, pin, null);
-                runOnUiThread(() -> renderStatus(json));
+                runOnUiThread(() -> {
+                    lastStatus = json;
+                    String device = json.optString("device", "TV");
+                    String androidVer = json.optString("android", "");
+                    boolean canWrite = json.optBoolean("canWriteSettings", false);
+                    statusText.setText("Connected: " + device + " (Android " + androidVer + ")"
+                            + (canWrite ? "  ·  CEC ready" : "  ·  Read-only CEC"));
+                    if (showRemoteView) {
+                        renderRemote(json);
+                    } else {
+                        renderSources(json);
+                    }
+                });
             } catch (Throwable t) {
                 runOnUiThread(() -> {
                     statusText.setText("Could not connect: " + t.getMessage());
-                    bodyContainer.removeAllViews();
+                    if (!showRemoteView) {
+                        bodyContainer.removeAllViews();
+                    }
                 });
             }
         });
     }
 
-    private void postAction(String path, JSONObject payload, String okToast) {
+    private void postAction(String path, JSONObject payload, String okToast, boolean quietOk) {
         savePrefs();
         String host = getHost();
         String pin = getPin();
@@ -231,8 +298,12 @@ public final class MobileActivity extends Activity {
                 String err = res.optString("error", "");
                 runOnUiThread(() -> {
                     if (ok) {
-                        toast(okToast);
-                        fetchStatus();
+                        if (!quietOk) toast(okToast);
+                        if ("/api/volume".equals(path)) {
+                            updateCachedVolume(res);
+                        } else if (!"/api/key".equals(path)) {
+                            fetchStatus();
+                        }
                     } else {
                         toast(err.isEmpty() ? "Action refused by TV" : err);
                     }
@@ -243,90 +314,174 @@ public final class MobileActivity extends Activity {
         });
     }
 
-    private void renderStatus(JSONObject root) {
+    private void updateCachedVolume(JSONObject res) {
+        if (lastStatus == null) lastStatus = new JSONObject();
+        try {
+            lastStatus.put("volume", res.optInt("volume", lastStatus.optInt("volume", 0)));
+            lastStatus.put("maxVolume", res.optInt("maxVolume", lastStatus.optInt("maxVolume", 15)));
+            lastStatus.put("muted", res.optBoolean("muted", lastStatus.optBoolean("muted", false)));
+        } catch (Exception ignored) {}
+        if (showRemoteView) {
+            renderRemote(lastStatus);
+        }
+    }
+
+    private void renderRemote(JSONObject root) {
         bodyContainer.removeAllViews();
-        String device = root.optString("device", "TV");
-        String androidVer = root.optString("android", "");
-        boolean canWrite = root.optBoolean("canWriteSettings", false);
-        statusText.setText("Connected: " + device + " (Android " + androidVer + ")"
-                + (canWrite ? "  ·  CEC ready" : "  ·  Read-only CEC"));
 
-        // Remote Controls (Volume, Media, Navigation, Power)
-        int vol = root.optInt("volume", -1);
-        int maxVol = root.optInt("maxVolume", 15);
-        boolean muted = root.optBoolean("muted", false);
-        String volTitle = vol >= 0
-                ? "TV REMOTE  ·  Volume " + vol + "/" + maxVol + (muted ? " (MUTED)" : "")
-                : "TV REMOTE";
-        bodyContainer.addView(makeSection(volTitle));
+        int vol = root == null ? -1 : root.optInt("volume", -1);
+        int maxVol = root == null ? 15 : root.optInt("maxVolume", 15);
+        boolean muted = root != null && root.optBoolean("muted", false);
 
-        LinearLayout volRow = new LinearLayout(this);
-        volRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button volDown = makeButton("Vol −", false);
-        volDown.setOnClickListener(v -> sendVolume("down", "Volume down"));
+        LinearLayout remoteCard = new LinearLayout(this);
+        remoteCard.setOrientation(LinearLayout.VERTICAL);
+        remoteCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        remoteCard.setPadding(dp(16), dp(18), dp(16), dp(18));
+        remoteCard.setBackground(makeRounded(CARD, BORDER, 20));
+
+        // Top utility row: Power | Mute | Inputs
+        LinearLayout utilRow = new LinearLayout(this);
+        utilRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button pwrBtn = makeStyledButton("⏻ Power", DANGER, DANGER_BORDER, 0xFFFFFFFF);
+        pwrBtn.setOnClickListener(v -> sendKey("power", "Power menu", true));
         Button muteBtn = makeButton(muted ? "Unmute" : "Mute", muted);
         muteBtn.setOnClickListener(v -> sendVolume("mute", muted ? "Unmuted" : "Muted"));
-        Button volUp = makeButton("Vol +", false);
-        volUp.setOnClickListener(v -> sendVolume("up", "Volume up"));
-        LinearLayout.LayoutParams v1 = new LinearLayout.LayoutParams(0, dp(48), 1f);
-        v1.rightMargin = dp(8);
-        LinearLayout.LayoutParams v2 = new LinearLayout.LayoutParams(0, dp(48), 1f);
-        v2.rightMargin = dp(8);
-        LinearLayout.LayoutParams v3 = new LinearLayout.LayoutParams(0, dp(48), 1f);
-        volRow.addView(volDown, v1);
-        volRow.addView(muteBtn, v2);
-        volRow.addView(volUp, v3);
-        LinearLayout.LayoutParams volRowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        volRowLp.bottomMargin = dp(8);
-        bodyContainer.addView(volRow, volRowLp);
+        Button srcBtn = makeButton("Sources", false);
+        srcBtn.setOnClickListener(v -> switchTab(false));
 
-        LinearLayout mediaRow = new LinearLayout(this);
-        mediaRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button prevBtn = makeButton("⏮ Prev", false);
-        prevBtn.setOnClickListener(v -> sendKey("media_prev", "Previous"));
-        Button playBtn = makeButton("⏯ Play/Pause", true);
-        playBtn.setOnClickListener(v -> sendKey("media_play_pause", "Play / Pause"));
-        Button nextBtn = makeButton("Next ⏭", false);
-        nextBtn.setOnClickListener(v -> sendKey("media_next", "Next"));
-        LinearLayout.LayoutParams m1 = new LinearLayout.LayoutParams(0, dp(46), 1f);
-        m1.rightMargin = dp(8);
-        LinearLayout.LayoutParams m2 = new LinearLayout.LayoutParams(0, dp(46), 1.3f);
-        m2.rightMargin = dp(8);
-        LinearLayout.LayoutParams m3 = new LinearLayout.LayoutParams(0, dp(46), 1f);
-        mediaRow.addView(prevBtn, m1);
-        mediaRow.addView(playBtn, m2);
-        mediaRow.addView(nextBtn, m3);
-        LinearLayout.LayoutParams mediaRowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mediaRowLp.bottomMargin = dp(8);
-        bodyContainer.addView(mediaRow, mediaRowLp);
+        LinearLayout.LayoutParams u1 = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        u1.rightMargin = dp(8);
+        LinearLayout.LayoutParams u2 = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        u2.rightMargin = dp(8);
+        LinearLayout.LayoutParams u3 = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        utilRow.addView(pwrBtn, u1);
+        utilRow.addView(muteBtn, u2);
+        utilRow.addView(srcBtn, u3);
+        remoteCard.addView(utilRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // Proper 3x3 D-Pad
+        LinearLayout dpadWrap = new LinearLayout(this);
+        dpadWrap.setOrientation(LinearLayout.VERTICAL);
+        dpadWrap.setGravity(Gravity.CENTER);
+        dpadWrap.setPadding(0, dp(22), 0, dp(22));
+
+        // Row 1: UP
+        Button upBtn = makeDpadButton("▲", false);
+        upBtn.setOnClickListener(v -> sendKey("up", "Up", true));
+        dpadWrap.addView(upBtn, new LinearLayout.LayoutParams(dp(82), dp(68)));
+
+        // Row 2: LEFT | OK | RIGHT
+        LinearLayout midRow = new LinearLayout(this);
+        midRow.setOrientation(LinearLayout.HORIZONTAL);
+        midRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams midLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        midLp.topMargin = dp(10);
+        midLp.bottomMargin = dp(10);
+
+        Button leftBtn = makeDpadButton("◀", false);
+        leftBtn.setOnClickListener(v -> sendKey("left", "Left", true));
+        Button okBtn = makeDpadButton("OK", true);
+        okBtn.setOnClickListener(v -> sendKey("ok", "OK", true));
+        Button rightBtn = makeDpadButton("▶", false);
+        rightBtn.setOnClickListener(v -> sendKey("right", "Right", true));
+
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(74), dp(74));
+        dl.rightMargin = dp(10);
+        LinearLayout.LayoutParams dok = new LinearLayout.LayoutParams(dp(88), dp(88));
+        dok.rightMargin = dp(10);
+        LinearLayout.LayoutParams dr = new LinearLayout.LayoutParams(dp(74), dp(74));
+        midRow.addView(leftBtn, dl);
+        midRow.addView(okBtn, dok);
+        midRow.addView(rightBtn, dr);
+        dpadWrap.addView(midRow, midLp);
+
+        // Row 3: DOWN
+        Button downBtn = makeDpadButton("▼", false);
+        downBtn.setOnClickListener(v -> sendKey("down", "Down", true));
+        dpadWrap.addView(downBtn, new LinearLayout.LayoutParams(dp(82), dp(68)));
+
+        remoteCard.addView(dpadWrap);
+
+        // Navigation row: Back | Home | Menu | Recents
         LinearLayout navRow = new LinearLayout(this);
         navRow.setOrientation(LinearLayout.HORIZONTAL);
         Button backBtn = makeButton("← Back", false);
-        backBtn.setOnClickListener(v -> sendKey("back", "Back"));
+        backBtn.setOnClickListener(v -> sendKey("back", "Back", true));
         Button homeBtn = makeButton("⌂ Home", false);
-        homeBtn.setOnClickListener(v -> sendKey("home", "Home"));
+        homeBtn.setOnClickListener(v -> sendKey("home", "Home", true));
+        Button menuBtn = makeButton("☰ Menu", false);
+        menuBtn.setOnClickListener(v -> sendKey("menu", "Menu", true));
         Button recBtn = makeButton("Recents", false);
-        recBtn.setOnClickListener(v -> sendKey("recents", "Recents"));
-        Button pwrBtn = makeButton("⏻ Power", false);
-        pwrBtn.setOnClickListener(v -> sendKey("power", "Power menu"));
-        LinearLayout.LayoutParams n1 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        recBtn.setOnClickListener(v -> sendKey("recents", "Recents", true));
+
+        LinearLayout.LayoutParams n1 = new LinearLayout.LayoutParams(0, dp(46), 1f);
         n1.rightMargin = dp(6);
-        LinearLayout.LayoutParams n2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        LinearLayout.LayoutParams n2 = new LinearLayout.LayoutParams(0, dp(46), 1f);
         n2.rightMargin = dp(6);
-        LinearLayout.LayoutParams n3 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        LinearLayout.LayoutParams n3 = new LinearLayout.LayoutParams(0, dp(46), 1f);
         n3.rightMargin = dp(6);
-        LinearLayout.LayoutParams n4 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        LinearLayout.LayoutParams n4 = new LinearLayout.LayoutParams(0, dp(46), 1f);
         navRow.addView(backBtn, n1);
         navRow.addView(homeBtn, n2);
-        navRow.addView(recBtn, n3);
-        navRow.addView(pwrBtn, n4);
-        LinearLayout.LayoutParams navRowLp = new LinearLayout.LayoutParams(
+        navRow.addView(menuBtn, n3);
+        navRow.addView(recBtn, n4);
+        LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        navRowLp.bottomMargin = dp(6);
-        bodyContainer.addView(navRow, navRowLp);
+        navLp.bottomMargin = dp(14);
+        remoteCard.addView(navRow, navLp);
+
+        // Volume row: Vol - | readout | Vol +
+        LinearLayout volRow = new LinearLayout(this);
+        volRow.setOrientation(LinearLayout.HORIZONTAL);
+        volRow.setGravity(Gravity.CENTER_VERTICAL);
+        Button volDown = makeButton("Vol −", false);
+        volDown.setOnClickListener(v -> sendVolume("down", "Volume down"));
+        TextView volReadout = makeText(
+                vol >= 0 ? (muted ? "MUTED" : "VOL " + vol + "/" + maxVol) : "VOL",
+                14, TEXT_MAIN, true);
+        volReadout.setGravity(Gravity.CENTER);
+        Button volUp = makeButton("Vol +", false);
+        volUp.setOnClickListener(v -> sendVolume("up", "Volume up"));
+
+        LinearLayout.LayoutParams v1 = new LinearLayout.LayoutParams(0, dp(52), 1.2f);
+        LinearLayout.LayoutParams v2 = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        LinearLayout.LayoutParams v3 = new LinearLayout.LayoutParams(0, dp(52), 1.2f);
+        volRow.addView(volDown, v1);
+        volRow.addView(volReadout, v2);
+        volRow.addView(volUp, v3);
+        LinearLayout.LayoutParams volLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        volLp.bottomMargin = dp(12);
+        remoteCard.addView(volRow, volLp);
+
+        // Media row: Prev | Play/Pause | Next
+        LinearLayout mediaRow = new LinearLayout(this);
+        mediaRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button prevBtn = makeButton("⏮ Prev", false);
+        prevBtn.setOnClickListener(v -> sendKey("media_prev", "Previous", true));
+        Button playBtn = makeButton("⏯ Play/Pause", true);
+        playBtn.setOnClickListener(v -> sendKey("media_play_pause", "Play/Pause", true));
+        Button nextBtn = makeButton("Next ⏭", false);
+        nextBtn.setOnClickListener(v -> sendKey("media_next", "Next", true));
+
+        LinearLayout.LayoutParams m1 = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        m1.rightMargin = dp(8);
+        LinearLayout.LayoutParams m2 = new LinearLayout.LayoutParams(0, dp(48), 1.3f);
+        m2.rightMargin = dp(8);
+        LinearLayout.LayoutParams m3 = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        mediaRow.addView(prevBtn, m1);
+        mediaRow.addView(playBtn, m2);
+        mediaRow.addView(nextBtn, m3);
+        remoteCard.addView(mediaRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        bodyContainer.addView(remoteCard);
+    }
+
+    private void renderSources(JSONObject root) {
+        bodyContainer.removeAllViews();
 
         // Inputs
         bodyContainer.addView(makeSection("HDMI & INPUT SOURCES"));
@@ -346,7 +501,7 @@ public final class MobileActivity extends Activity {
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(16), dp(14), dp(16), dp(14));
-                row.setBackground(makeCard(false));
+                row.setBackground(makeRounded(CARD, BORDER, 12));
                 row.setAlpha(hidden ? 0.55f : 1f);
 
                 View dot = new View(this);
@@ -367,7 +522,7 @@ public final class MobileActivity extends Activity {
                 row.addView(makeText("Switch ›", 13, 0xFF93C5FD, true));
                 row.setOnClickListener(v -> {
                     try {
-                        postAction("/api/switch", new JSONObject().put("id", id), "Switched to " + label);
+                        postAction("/api/switch", new JSONObject().put("id", id), "Switched to " + label, false);
                     } catch (Exception ignored) {}
                 });
 
@@ -470,31 +625,31 @@ public final class MobileActivity extends Activity {
 
     private void sendVolume(String action, String okMsg) {
         try {
-            postAction("/api/volume", new JSONObject().put("action", action), okMsg);
+            postAction("/api/volume", new JSONObject().put("action", action), okMsg, true);
         } catch (Exception ignored) {}
     }
 
-    private void sendKey(String action, String okMsg) {
+    private void sendKey(String action, String okMsg, boolean quietOk) {
         try {
-            postAction("/api/key", new JSONObject().put("action", action), okMsg);
+            postAction("/api/key", new JSONObject().put("action", action), okMsg, quietOk);
         } catch (Exception ignored) {}
     }
 
     private void sendCec(String key, int value, String okMsg) {
         try {
-            postAction("/api/cec", new JSONObject().put("key", key).put("value", value), okMsg);
+            postAction("/api/cec", new JSONObject().put("key", key).put("value", value), okMsg, false);
         } catch (Exception ignored) {}
     }
 
     private void sendAudio(String key, String okMsg) {
         try {
-            postAction("/api/audio", new JSONObject().put("key", key), okMsg);
+            postAction("/api/audio", new JSONObject().put("key", key), okMsg, false);
         } catch (Exception ignored) {}
     }
 
     private void sendSettings(String target, String okMsg) {
         try {
-            postAction("/api/settings", new JSONObject().put("target", target), okMsg);
+            postAction("/api/settings", new JSONObject().put("target", target), okMsg, false);
         } catch (Exception ignored) {}
     }
 
@@ -530,13 +685,28 @@ public final class MobileActivity extends Activity {
     }
 
     private Button makeButton(String text, boolean active) {
+        return makeStyledButton(text, active ? ACCENT_ON : CARD, active ? ACCENT : BORDER, active ? 0xFFFFFFFF : TEXT_MAIN);
+    }
+
+    private Button makeDpadButton(String text, boolean primary) {
         Button b = new Button(this);
         b.setAllCaps(false);
         b.setText(text);
-        b.setTextColor(active ? 0xFFFFFFFF : TEXT_MAIN);
+        b.setTextColor(0xFFFFFFFF);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, primary ? 18 : 22);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setBackground(makeRounded(primary ? ACCENT_ON : CARD_ELEV, primary ? ACCENT : 0xFF334155, primary ? 44 : 18));
+        return b;
+    }
+
+    private Button makeStyledButton(String text, int bg, int border, int fg) {
+        Button b = new Button(this);
+        b.setAllCaps(false);
+        b.setText(text);
+        b.setTextColor(fg);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setBackground(makeCard(active));
+        b.setBackground(makeRounded(bg, border, 12));
         return b;
     }
 
@@ -559,18 +729,17 @@ public final class MobileActivity extends Activity {
         return tv;
     }
 
-    private GradientDrawable makeCard(boolean active) {
+    private GradientDrawable makeRounded(int fill, int stroke, int radiusDp) {
         GradientDrawable d = new GradientDrawable();
-        d.setCornerRadius(dp(12));
-        d.setColor(active ? ACCENT_ON : CARD);
-        d.setStroke(dp(1), active ? ACCENT : BORDER);
+        d.setCornerRadius(dp(radiusDp));
+        d.setColor(fill);
+        d.setStroke(dp(1), stroke);
         return d;
     }
 
     private void openUrl(String url) {
         try {
-            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            startActivity(i);
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Throwable t) {
             toast("No browser found to open link.");
         }

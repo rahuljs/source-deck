@@ -162,7 +162,7 @@ public final class RemoteServerService extends Service {
                 writeJson(out, 200, new JSONObject()
                         .put("ok", true)
                         .put("app", "Source Deck")
-                        .put("version", "1.3"));
+                        .put("version", "1.4"));
                 return;
             }
 
@@ -414,7 +414,36 @@ public final class RemoteServerService extends Service {
                     .put("action", action)
                     .put("error", ok ? "" : "Enable 'Source Deck' in TV Accessibility settings for " + action);
         }
+        int keyCode = mapDpadKeyCode(action);
+        if (keyCode != 0) {
+            boolean ok = injectKeyBestEffort(keyCode);
+            return new JSONObject()
+                    .put("ok", ok)
+                    .put("action", action)
+                    .put("error", ok ? "" : "Android blocks D-pad injection from unprivileged apps on this TV");
+        }
         return new JSONObject().put("ok", false).put("error", "Unknown key action");
+    }
+
+    private static int mapDpadKeyCode(String action) {
+        switch (action) {
+            case "up": return KeyEvent.KEYCODE_DPAD_UP;
+            case "down": return KeyEvent.KEYCODE_DPAD_DOWN;
+            case "left": return KeyEvent.KEYCODE_DPAD_LEFT;
+            case "right": return KeyEvent.KEYCODE_DPAD_RIGHT;
+            case "ok": return KeyEvent.KEYCODE_DPAD_CENTER;
+            case "menu": return KeyEvent.KEYCODE_MENU;
+            default: return 0;
+        }
+    }
+
+    private static boolean injectKeyBestEffort(int keyCode) {
+        try {
+            new android.app.Instrumentation().sendKeyDownUpSync(keyCode);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static boolean isAllowedCecKey(String key) {
