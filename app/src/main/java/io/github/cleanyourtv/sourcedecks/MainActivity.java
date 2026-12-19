@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
     private PortStore portStore;
     private LinearLayout contentRoot;
     private boolean showHidden = false;
+    private boolean showAppInputs = false;
     private boolean showDiagnostics = false;
     private String lastFocusedId = null;
 
@@ -81,11 +82,34 @@ public final class MainActivity extends Activity {
 
         contentRoot = new LinearLayout(this);
         contentRoot.setOrientation(LinearLayout.VERTICAL);
-        contentRoot.setPadding(dp(40), dp(28), dp(40), dp(36));
+        contentRoot.setPadding(dp(40), dp(24), dp(40), dp(32));
         scroll.addView(contentRoot, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(scroll);
+        maybeShowPinDialog(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        maybeShowPinDialog(intent);
+    }
+
+    private void maybeShowPinDialog(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra("show_pin_card", false)) return;
+        intent.removeExtra("show_pin_card");
+        String pin = RemoteConfig.getOrCreatePin(this);
+        String ip = RemoteConfig.getLocalIpv4();
+        TextView big = makeText(pin, 44, 0xFF60A5FA, true);
+        big.setGravity(Gravity.CENTER);
+        big.setPadding(0, dp(16), 0, dp(8));
+        new AlertDialog.Builder(this)
+                .setTitle("Pair Phone  ·  " + ip + ":" + RemoteConfig.SERVER_PORT)
+                .setView(big)
+                .setPositiveButton("Done", null)
+                .show();
     }
 
     @Override
@@ -176,6 +200,7 @@ public final class MainActivity extends Activity {
         List<PortItem> visiblePorts = new ArrayList<>();
         List<String> visibleIds = new ArrayList<>();
         int hiddenCount = 0;
+        int appInputCount = 0;
         int connectedCount = 0;
 
         for (PortItem p : allPorts) {
@@ -185,6 +210,10 @@ public final class MainActivity extends Activity {
             if (p.hidden) {
                 hiddenCount++;
                 if (!showHidden) continue;
+            }
+            if (!p.isPassthrough) {
+                appInputCount++;
+                if (!showAppInputs) continue;
             }
             visiblePorts.add(p);
             visibleIds.add(p.id);
@@ -215,6 +244,13 @@ public final class MainActivity extends Activity {
         if (toggleTargetId != null) {
             String targetName = findLabel(allPorts, toggleTargetId);
             actions.addView(makePill("Swap: " + targetName, false, v -> switchToPort(toggleTargetId, targetName)));
+        }
+        if (appInputCount > 0) {
+            actions.addView(makePill(showAppInputs ? "Hide Apps" : "App Inputs (" + appInputCount + ")",
+                    showAppInputs, v -> {
+                        showAppInputs = !showAppInputs;
+                        render();
+                    }));
         }
         if (hiddenCount > 0) {
             actions.addView(makePill(showHidden ? "Hide hidden" : "Show hidden (" + hiddenCount + ")",
@@ -259,10 +295,25 @@ public final class MainActivity extends Activity {
         addAudioPill(audioRow, "Bluetooth", SettingsBridge.KEY_SOUND_BT, canWrite);
         contentRoot.addView(audioRow);
 
-        // Section: TV Modes & Native Settings
-        contentRoot.addView(makeSectionHeader("Mi TV Modes & Settings"));
+        // Section: TV Health & Cleanup
+        contentRoot.addView(makeSectionHeader("TV Health & Native Settings"));
         LinearLayout settingsRow = makeFlowRow();
-        settingsRow.addView(makePill("Picture / HDMI Mode", false, v -> {
+        settingsRow.addView(makePill("RAM Boost", false, v -> {
+            if (!SettingsBridge.openRamBoost(this)) {
+                toast("TV Manager RAM Boost not found.");
+            }
+        }));
+        settingsRow.addView(makePill("Clean Storage", false, v -> {
+            if (!SettingsBridge.openDiskCleanup(this)) {
+                toast("TV Manager Disk Cleanup not found.");
+            }
+        }));
+        settingsRow.addView(makePill("TV Manager", false, v -> {
+            if (!SettingsBridge.openTvManager(this)) {
+                toast("TV Manager not found.");
+            }
+        }));
+        settingsRow.addView(makePill("Picture / HDMI", false, v -> {
             if (!SettingsBridge.openPictureSettings(this)) {
                 toast("Picture settings screen not found on this TV.");
             }
@@ -275,16 +326,6 @@ public final class MainActivity extends Activity {
         settingsRow.addView(makePill("TV Settings", false, v -> {
             if (!SettingsBridge.openTvSettings(this)) {
                 toast("TV Settings not found.");
-            }
-        }));
-        settingsRow.addView(makePill("RAM Boost", false, v -> {
-            if (!SettingsBridge.openRamBoost(this)) {
-                toast("TV Manager RAM Boost not found.");
-            }
-        }));
-        settingsRow.addView(makePill("Clean Storage", false, v -> {
-            if (!SettingsBridge.openDiskCleanup(this)) {
-                toast("TV Manager Disk Cleanup not found.");
             }
         }));
         if (!canWrite) {
@@ -601,7 +642,7 @@ public final class MainActivity extends Activity {
         d.setCornerRadius(dp(12));
         if (focused) {
             d.setColor(active ? ACCENT : CARD_FOCUSED);
-            d.setStroke(dp(2), 0xFF93C5FD);
+            d.setStroke(dp(3), 0xFF93C5FD);
         } else {
             d.setColor(active ? ACCENT_ON : CARD);
             d.setStroke(dp(1), active ? ACCENT : BORDER);

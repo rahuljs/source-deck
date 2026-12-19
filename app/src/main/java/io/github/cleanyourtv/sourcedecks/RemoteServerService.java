@@ -166,7 +166,7 @@ public final class RemoteServerService extends Service {
                         .put("ok", true)
                         .put("app", "Source Deck")
                         .put("device", Build.MANUFACTURER + " " + Build.MODEL)
-                        .put("version", "1.7"));
+                        .put("version", "1.8"));
                 return;
             }
 
@@ -180,6 +180,7 @@ public final class RemoteServerService extends Service {
                             android.widget.Toast.LENGTH_LONG).show();
                     Intent i = new Intent(this, MainActivity.class);
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    i.putExtra("show_pin_card", true);
                     startActivity(i);
                 });
                 writeJson(out, 200, new JSONObject().put("ok", true));
