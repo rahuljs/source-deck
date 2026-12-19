@@ -974,7 +974,11 @@ public final class MobileActivity extends Activity {
         toast("Requesting pairing code on TV...");
         atvClient.startPairing(host, (ok, msg) -> runOnUiThread(() -> {
             if (!ok) {
-                toast(msg);
+                new AlertDialog.Builder(this)
+                        .setTitle("Pairing Error")
+                        .setMessage(msg)
+                        .setPositiveButton("OK", null)
+                        .show();
                 return;
             }
             final EditText codeInput = new EditText(this);
