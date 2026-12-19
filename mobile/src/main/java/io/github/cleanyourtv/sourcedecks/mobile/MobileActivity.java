@@ -13,6 +13,7 @@ import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -83,6 +84,7 @@ public final class MobileActivity extends Activity {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private SharedPreferences prefs;
+    private AtvRemoteClient atvClient;
 
     private TextView connPillText;
     private View connDot;
@@ -108,6 +110,7 @@ public final class MobileActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        atvClient = new AtvRemoteClient(this);
 
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
@@ -270,6 +273,7 @@ public final class MobileActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (atvClient != null) atvClient.shutdown();
         executor.shutdownNow();
         super.onDestroy();
     }
@@ -404,6 +408,11 @@ public final class MobileActivity extends Activity {
                         pairExpanded = false;
                         pairDrawer.setVisibility(View.GONE);
                     }
+                    if (atvClient.isPairedFor(host) && !atvClient.isConnectedTo(host)) {
+                        atvClient.connectRemote(host, (ok, msg) -> runOnUiThread(() -> {
+                            if (activeTab == TAB_REMOTE) renderRemoteTab(lastStatus);
+                        }));
+                    }
                     updateConnPill();
                     renderActiveTab();
                 });
@@ -536,13 +545,13 @@ public final class MobileActivity extends Activity {
         card.setPadding(dp(16), dp(16), dp(16), dp(18));
         card.setBackground(makeRounded(CARD, BORDER, 20));
 
-        // Top utility row: Power | Sleep | Mute
+        // Top utility row: Power | Sleep | Mute (with confirm guard so TV doesn't shut off accidentally)
         LinearLayout utilRow = new LinearLayout(this);
         utilRow.setOrientation(LinearLayout.HORIZONTAL);
         Button pwrBtn = makeStyledButton("⏻ Power", DANGER, DANGER_BORDER, 0xFFFFFFFF);
-        pwrBtn.setOnClickListener(v -> sendKey("power", "Power", v));
+        pwrBtn.setOnClickListener(v -> confirmKey("Power menu", "Open TV power menu?", "power", v));
         Button sleepBtn = makeButton("Sleep", false);
-        sleepBtn.setOnClickListener(v -> sendKey("sleep", "Sleep", v));
+        sleepBtn.setOnClickListener(v -> confirmKey("Sleep TV", "Put TV to standby? You'll need the physical remote to turn it back on.", "sleep", v));
         Button muteBtn = makeButton(muted ? "Unmute" : "Mute", muted);
         muteBtn.setOnClickListener(v -> sendVolume("mute", v));
 
@@ -556,6 +565,36 @@ public final class MobileActivity extends Activity {
         utilRow.addView(muteBtn, u3);
         card.addView(utilRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Android TV Remote v2 status / pairing button for system-wide D-pad
+        String host = getHost();
+        boolean atvReady = atvClient != null && atvClient.isConnectedTo(host);
+        boolean atvPaired = atvClient != null && atvClient.isPairedFor(host);
+        Button atvBtn = makeStyledButton(
+                atvReady ? "● System-wide D-Pad Ready"
+                        : (atvPaired ? "Reconnect System D-Pad" : "Pair D-Pad (Works in All Apps)"),
+                atvReady ? 0xFF14532D : CARD_ELEV,
+                atvReady ? OK_GREEN : ACCENT,
+                atvReady ? 0xFFDCFCE7 : 0xFF93C5FD);
+        atvBtn.setOnClickListener(v -> {
+            haptic(v);
+            if (host.isEmpty()) {
+                toast("Connect to your TV first.");
+                return;
+            }
+            if (atvPaired && !atvReady) {
+                atvClient.connectRemote(host, (ok, msg) -> runOnUiThread(() -> {
+                    toast(ok ? "System-wide D-Pad connected!" : msg);
+                    if (activeTab == TAB_REMOTE) renderRemoteTab(lastStatus);
+                }));
+            } else {
+                startAtvPairingFlow(host);
+            }
+        });
+        LinearLayout.LayoutParams atvLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        atvLp.topMargin = dp(10);
+        card.addView(atvBtn, atvLp);
 
         // Circular tactile D-pad
         LinearLayout dpadRing = new LinearLayout(this);
@@ -921,11 +960,77 @@ public final class MobileActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    private void confirmKey(String title, String message, String action, View v) {
+        haptic(v);
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("Yes", (d, w) -> sendKey(action, title, v))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void startAtvPairingFlow(String host) {
+        toast("Requesting pairing code on TV...");
+        atvClient.startPairing(host, (ok, msg) -> runOnUiThread(() -> {
+            if (!ok) {
+                toast(msg);
+                return;
+            }
+            final EditText codeInput = new EditText(this);
+            codeInput.setHint("6-character code (e.g. A1B2C3)");
+            codeInput.setSingleLine(true);
+            codeInput.setAllCaps(true);
+            codeInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
+            new AlertDialog.Builder(this)
+                    .setTitle("Enter TV Pairing Code")
+                    .setMessage("Look at your TV screen and enter the 6-character code shown by Android TV Remote:")
+                    .setView(codeInput)
+                    .setPositiveButton("Pair", (d, w) -> {
+                        String code = codeInput.getText().toString().trim();
+                        atvClient.submitPairingCode(host, code, (ok2, msg2) -> runOnUiThread(() -> {
+                            toast(msg2);
+                            if (activeTab == TAB_REMOTE) renderRemoteTab(lastStatus);
+                        }));
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        }));
+    }
+
     private void sendKey(String action, String okMsg, View v) {
         haptic(v);
+        String host = getHost();
+        int atvKeyCode = mapAtvKeyCode(action);
+        if (atvKeyCode != 0 && atvClient != null && atvClient.isConnectedTo(host)) {
+            atvClient.sendKey(host, atvKeyCode, (ok, err) -> {
+                if (!ok) runOnUiThread(() -> toast(err));
+            });
+            return;
+        }
         try {
             postAction("/api/key", new JSONObject().put("action", action), okMsg, true);
         } catch (Exception ignored) {}
+    }
+
+    private static int mapAtvKeyCode(String action) {
+        switch (action) {
+            case "up": return KeyEvent.KEYCODE_DPAD_UP;
+            case "down": return KeyEvent.KEYCODE_DPAD_DOWN;
+            case "left": return KeyEvent.KEYCODE_DPAD_LEFT;
+            case "right": return KeyEvent.KEYCODE_DPAD_RIGHT;
+            case "ok": return KeyEvent.KEYCODE_DPAD_CENTER;
+            case "back": return KeyEvent.KEYCODE_BACK;
+            case "home": return KeyEvent.KEYCODE_HOME;
+            case "menu": return KeyEvent.KEYCODE_MENU;
+            case "recents": return KeyEvent.KEYCODE_APP_SWITCH;
+            case "media_play_pause": return KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+            case "media_prev": return KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+            case "media_next": return KeyEvent.KEYCODE_MEDIA_NEXT;
+            case "power": return KeyEvent.KEYCODE_POWER;
+            case "sleep": return KeyEvent.KEYCODE_SLEEP;
+            default: return 0;
+        }
     }
 
     private void sendCec(String key, int value, String okMsg) {

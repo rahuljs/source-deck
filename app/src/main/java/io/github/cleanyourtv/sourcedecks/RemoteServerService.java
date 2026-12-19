@@ -166,7 +166,7 @@ public final class RemoteServerService extends Service {
                         .put("ok", true)
                         .put("app", "Source Deck")
                         .put("device", Build.MANUFACTURER + " " + Build.MODEL)
-                        .put("version", "1.8"));
+                        .put("version", "1.9"));
                 return;
             }
 
