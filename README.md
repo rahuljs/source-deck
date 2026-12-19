@@ -1,50 +1,39 @@
-# Source Deck
+# Source Deck (TV App + Mobile Remote)
 
-Optional standalone Android TV module card for switching HDMI / AV / tuner inputs, toggling
-HDMI-CEC and audio output flags, jumping straight to native DroidLogic picture/sound screens,
-and inspecting live `TvInputManager` diagnostics.
+Standalone Android TV HDMI/CEC switcher and companion Android phone remote.
 
-## Features
+## What's Inside
 
-- **Live Input Grid**: discovers HDMI, AV, and tuner inputs from `TvInputManager` with real-time
-  connection badges (`Connected`, `Standby`, `No signal`).
-- **Custom Port Names, Icon Tags & Hiding**: hold OK or press Menu on any port card to rename it,
-  cycle its badge (`HDMI`, `GAME`, `STB`, `PC`, `AV`, `TV`), or hide unused ports.
-- **Swap Last 2**: header pill that jumps directly between your two most recently used inputs.
-- **HDMI-CEC & Audio Output Toggles**: reads and (with a one-time ADB grant) toggles
-  `hdmi_control_enabled`, `hdmi_control_auto_device_off_enabled`,
-  `hdmi_control_auto_wakeup_enabled`, `hdmi_system_audio_status_enabled`, and the Mi TV
-  `tv_sound_*` output keys.
-- **Native TV Mode Shortcuts**: opens DroidLogic / Android TV picture, sound, and system settings.
-- **Diagnostics Drawer**: expandable view showing `TvInputInfo` IDs, states, HDMI port numbers, and
-  current `Settings.Global` values.
+- **`app/` (`source-deck-tv-release.apk`)** — Android TV app + CleanYourTV module card (`Source Deck`).
+  - Live HDMI / AV / tuner input grid with connection badges (`Connected`, `Standby`, `No signal`).
+  - Custom port names, icon badges (`HDMI`, `GAME`, `STB`, `PC`, `AV`, `TV`), and hide/show support.
+  - **Swap Last 2** quick toggle.
+  - HDMI-CEC & Mi TV audio output toggles (requires optional one-time `WRITE_SECURE_SETTINGS` grant).
+  - Native DroidLogic / Android TV Picture, Sound, and System Settings shortcuts.
+  - **Always-on Remote Server** (`RemoteServerService` foreground service on port `8088`, auto-starts on boot, protected by a 4-digit pairing PIN).
+- **`mobile/` (`source-deck-mobile-release.apk`)** — Companion Android phone app.
+  - Pair once using the TV's IP and 4-digit PIN displayed inside **Source Deck** on the TV.
+  - Switch HDMI inputs, tap **Swap Last 2**, toggle HDMI-CEC, switch audio output, and open TV Settings from your phone even while watching HDMI or another app.
 
-## Build (via `24fps-container` or local JDK 17 + Android SDK 34)
-
-```bash
-cd addons/source-deck && ./gradlew testReleaseUnitTest lintRelease assembleRelease
-```
-
-To compile remotely on `24fps-container`:
-Sync `addons/source-deck` plus `launcher/gradlew`, `launcher/gradlew.bat`, and `launcher/gradle/wrapper`
-to `24fps-container`, set `ANDROID_HOME=/opt/android-sdk`, and run:
+## Build (JDK 17 + Android SDK 34)
 
 ```bash
 ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease
 ```
 
-## Permissions
+APKs are output to:
+- `app/build/outputs/apk/release/app-release.apk` (TV)
+- `mobile/build/outputs/apk/release/mobile-release.apk` (Phone)
 
-- **`WRITE_SECURE_SETTINGS`** *(optional, protected)*: never requested at runtime and never required
-  for HDMI input switching. To enable writing HDMI-CEC and audio output `Settings.Global` flags,
-  grant it once over ADB:
+## Optional: Enable HDMI-CEC & Audio Output Writes on TV
 
-  ```bash
-  adb shell pm grant io.github.cleanyourtv.sourcedecks android.permission.WRITE_SECURE_SETTINGS
-  ```
+HDMI input switching works with no extra permissions. To enable toggling `hdmi_control_*` and
+`tv_sound_*` global flags from the TV or phone app, run once over ADB:
 
-- No `INTERNET` permission, no telemetry, no ads, and no background services.
+```bash
+adb shell pm grant io.github.cleanyourtv.sourcedecks android.permission.WRITE_SECURE_SETTINGS
+```
 
 ## Validation
 
-Targeted for **Xiaomi Mi TV 4A (`magnolia`, Amlogic `txl`, Android 9 / SDK 28)**.
+Targeted for **Xiaomi Mi TV 4A (`magnolia`, Amlogic `txl`, Android 9 / SDK 28)** and Android 8+ phones.

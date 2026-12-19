@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "source-deck"
-include ':app'
+include ':app', ':mobile'

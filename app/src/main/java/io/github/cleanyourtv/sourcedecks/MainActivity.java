@@ -91,10 +91,22 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (RemoteConfig.isEnabled(this)) {
+            startRemoteService();
+        }
         if (tvInputManager != null) {
             tvInputManager.registerCallback(inputCallback, new android.os.Handler(getMainLooper()));
         }
         render();
+    }
+
+    private void startRemoteService() {
+        Intent service = new Intent(this, RemoteServerService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(service);
+        } else {
+            startService(service);
+        }
     }
 
     @Override
@@ -269,6 +281,32 @@ public final class MainActivity extends Activity {
             settingsRow.addView(makePill("Enable CEC Writes", false, v -> showPermissionDialog()));
         }
         contentRoot.addView(settingsRow);
+
+        // Section: Phone Remote Server
+        boolean remoteOn = RemoteConfig.isEnabled(this);
+        String ip = RemoteConfig.getLocalIpv4();
+        String pin = RemoteConfig.getOrCreatePin(this);
+        contentRoot.addView(makeSectionHeader("Phone Remote Server"));
+        LinearLayout remoteRow = makeFlowRow();
+        remoteRow.addView(makePill(remoteOn ? "Server: ON" : "Server: OFF", remoteOn, v -> {
+            boolean next = !remoteOn;
+            RemoteConfig.setEnabled(this, next);
+            if (next) {
+                startRemoteService();
+            } else {
+                stopService(new Intent(this, RemoteServerService.class));
+            }
+            render();
+        }));
+        if (remoteOn) {
+            remoteRow.addView(makePill(ip + ":" + RemoteConfig.SERVER_PORT + "  ·  PIN " + pin, false, v ->
+                    toast("Open Source Deck Mobile and enter " + ip + " + PIN " + pin)));
+            remoteRow.addView(makePill("New PIN", false, v -> {
+                RemoteConfig.regeneratePin(this);
+                render();
+            }));
+        }
+        contentRoot.addView(remoteRow);
 
         // Diagnostics drawer
         if (showDiagnostics) {
@@ -570,7 +608,7 @@ public final class MainActivity extends Activity {
                 TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
     }
 
-    private static int extractHdmiPort(String id, String label) {
+    static int extractHdmiPort(String id, String label) {
         String s = (label == null ? "" : label.toUpperCase()) + " " + (id == null ? "" : id.toUpperCase());
         for (int port = 1; port <= 4; port++) {
             if (s.contains("HDMI " + port) || s.contains("HDMI" + port) || s.contains("HW" + (port + 4))) {
