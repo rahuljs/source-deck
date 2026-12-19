@@ -1,9 +1,11 @@
 package io.github.cleanyourtv.sourcedecks.mobile;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -43,7 +45,9 @@ public final class MobileActivity extends Activity {
     private static final int BORDER = 0xFF263244;
     private static final int TEXT_MAIN = 0xFFF1F5F9;
     private static final int TEXT_SUB = 0xFF94A3B8;
-    private static final int DEFAULT_PORT = 8088;
+    private static final String DEFAULT_PORT_STR = "8088";
+    private static final String UPDATE_URL = "https://github.com/rahuljs/source-deck/releases/latest/download/source-deck-mobile-release.apk";
+    private static final String RELEASES_URL = "https://github.com/rahuljs/source-deck/releases/latest";
 
     private static final String PREFS = "sd_mobile_prefs";
     private static final String KEY_HOST = "tv_host";
@@ -138,6 +142,21 @@ public final class MobileActivity extends Activity {
         bodyLp.topMargin = dp(16);
         root.addView(bodyContainer, bodyLp);
 
+        // In-app update / direct APK download links
+        root.addView(makeSection("APP UPDATES  ·  v1.3"));
+        LinearLayout updateRow = new LinearLayout(this);
+        updateRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button dlBtn = makeButton("Download Latest APK", true);
+        dlBtn.setOnClickListener(v -> openUrl(UPDATE_URL));
+        Button relBtn = makeButton("All Releases", false);
+        relBtn.setOnClickListener(v -> openUrl(RELEASES_URL));
+        LinearLayout.LayoutParams u1 = new LinearLayout.LayoutParams(0, dp(44), 1.3f);
+        u1.rightMargin = dp(8);
+        LinearLayout.LayoutParams u2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        updateRow.addView(dlBtn, u1);
+        updateRow.addView(relBtn, u2);
+        root.addView(updateRow);
+
         setContentView(scroll);
 
         if (!getHost().isEmpty() && getPin().length() == 4) {
@@ -171,7 +190,7 @@ public final class MobileActivity extends Activity {
         if (host.startsWith("http://") || host.startsWith("https://")) {
             return host.endsWith("/") ? host.substring(0, host.length() - 1) : host;
         }
-        return "http://" + host + (host.contains(":") ? "" : ":" + DEFAULT_PORT);
+        return "http://" + host + (host.contains(":") ? "" : ":" + DEFAULT_PORT_STR);
     }
 
     private void fetchStatus() {
@@ -546,6 +565,15 @@ public final class MobileActivity extends Activity {
         d.setColor(active ? ACCENT_ON : CARD);
         d.setStroke(dp(1), active ? ACCENT : BORDER);
         return d;
+    }
+
+    private void openUrl(String url) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            startActivity(i);
+        } catch (Throwable t) {
+            toast("No browser found to open link.");
+        }
     }
 
     private void toast(String msg) {

@@ -162,7 +162,7 @@ public final class RemoteServerService extends Service {
                 writeJson(out, 200, new JSONObject()
                         .put("ok", true)
                         .put("app", "Source Deck")
-                        .put("version", "1.2"));
+                        .put("version", "1.3"));
                 return;
             }
 

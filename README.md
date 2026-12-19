@@ -2,6 +2,12 @@
 
 Standalone Android TV HDMI/CEC switcher and companion Android phone remote.
 
+## Direct Downloads (Latest Release)
+
+- **Mobile App (Android Phone)**: [source-deck-mobile-release.apk](https://github.com/rahuljs/source-deck/releases/latest/download/source-deck-mobile-release.apk)
+- **TV App (Mi TV / Android TV)**: [source-deck-tv-release.apk](https://github.com/rahuljs/source-deck/releases/latest/download/source-deck-tv-release.apk)
+- **All Releases**: https://github.com/rahuljs/source-deck/releases/latest
+
 ## What's Inside
 
 - **`app/` (`source-deck-tv-release.apk`)** — Android TV app + CleanYourTV module card (`Source Deck`).
